@@ -7,7 +7,7 @@ const {
 
 const SERVER = 'SancakMC';
 const COLOR = 0x9b59b6;
-const DB = './medya.json';
+const DB = (process.env.DATA_DIR || '.') + '/medya.json';
 const REVIEW_ROLES = ['1566846225884651632', '1529204461560402090'];
 const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const EPH = MessageFlags.Ephemeral;

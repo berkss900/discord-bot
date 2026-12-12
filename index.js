@@ -1,3 +1,4 @@
+require('fs').mkdirSync(process.env.DATA_DIR || '.', { recursive: true });
 require('dotenv').config();
 const fs = require('fs');
 
@@ -16,7 +17,7 @@ const {
 
 const SERVER = 'SancakMC';
 const COLOR = 0x2ecc71;
-const DB = './data.json';
+const DB = (process.env.DATA_DIR || '.') + '/data.json';
 
 const REVIEW_ROLES = [
   '1566846225884651632',
