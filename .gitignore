@@ -2,3 +2,5 @@ node_modules
 .env
 data.json
 medya.json
+koruma_yedek.json
+yasakli.json

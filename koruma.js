@@ -56,6 +56,24 @@ module.exports = (client) => {
   const snapCh = new Map();
   const snapRole = new Map();
 
+  // Yedekleri dosyaya kaydet, açılışta geri yükle
+  const YEDEK = (process.env.DATA_DIR || '.') + '/koruma_yedek.json';
+  const rep = (k, v) => (typeof v === 'bigint' ? v.toString() : v);
+  try {
+    const y = JSON.parse(fs.readFileSync(YEDEK, 'utf8'));
+    for (const [k, v] of Object.entries(y.ch || {})) {
+      v.ow = (v.ow || []).map(o => ({ ...o, allow: BigInt(o.allow), deny: BigInt(o.deny) }));
+      snapCh.set(k, v);
+    }
+    for (const [k, v] of Object.entries(y.role || {})) { v.perms = BigInt(v.perms); snapRole.set(k, v); }
+    console.log('[KORUMA] Yedekler dosyadan yüklendi.');
+  } catch {}
+  setInterval(() => {
+    try {
+      fs.writeFileSync(YEDEK, JSON.stringify({ ch: Object.fromEntries(snapCh), role: Object.fromEntries(snapRole) }, rep));
+    } catch (e) { console.error('Yedek yazılamadı:', e.message); }
+  }, 30000);
+
   const command = new SlashCommandBuilder()
     .setName('koruma').setDescription('Sunucu koruma sistemini yönetir')
     .setContexts(InteractionContextType.Guild)
