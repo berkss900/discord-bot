@@ -7,8 +7,10 @@ const {
 // Dokunulmaz roller (üyeleri korumadan etkilenmez)
 const SAFE_ROLES = ['1566846225884651632', '1529204461560402090'];
 // Dokunulmaz kullanıcı/bot ID'leri (bot buraya yazılırsa atılmaz, işlemleri engellenmez)
-const SAFE_USERS = ['762217899355013120'];
+const SAFE_USERS = ['762217899355013120', '1578793161512460288'];
 
+// /koruma komutunu sadece bu kullanıcılar kullanabilir
+const COMMAND_USERS = ['1578793161512460288'];
 const EPH = MessageFlags.Ephemeral;
 const DB = (process.env.DATA_DIR || '.') + '/koruma.json';
 
@@ -342,8 +344,7 @@ module.exports = (client) => {
 
   // ---------- Komut ----------
   async function onCommand(i) {
-    const ok = i.inGuild() && (i.user.id === i.guild.ownerId || SAFE_USERS.includes(i.user.id) ||
-      i.member.roles.cache.some(r => SAFE_ROLES.includes(r.id)));
+    const ok = i.inGuild() && COMMAND_USERS.includes(i.user.id);
     if (!ok) return i.reply({ content: '❌ Bu komutu kullanma yetkin yok.', flags: EPH });
     const gid = i.guild.id;
     const sub = i.options.getSubcommand();
