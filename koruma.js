@@ -4,22 +4,27 @@ const {
   InteractionContextType, ChannelType, PermissionFlagsBits: P
 } = require('discord.js');
 
+// Dokunulmaz roller (üyeleri korumadan etkilenmez)
 const SAFE_ROLES = ['1566846225884651632', '1529204461560402090'];
+// Dokunulmaz kullanıcı/bot ID'leri (bot buraya yazılırsa atılmaz, işlemleri engellenmez)
+const SAFE_USERS = ['762217899355013120'];
+
 const EPH = MessageFlags.Ephemeral;
 const DB = (process.env.DATA_DIR || '.') + '/koruma.json';
 
 // Eşikler: [limit, süre ms]
 const LIM = {
-  kanalSil: [1, 10000], kanalAc: [1, 10000], rolSil: [1, 10000], rolAc: [2, 10000],
-  ban: [3, 15000], kick: [3, 15000], rolAl: [3, 15000], spam: [5, 4000], etiket: [1, 10000],
+  kanalSil: [1, 10000], rolSil: [1, 10000],
+  ban: [3, 15000], kick: [3, 15000], rolAl: [3, 15000], spam: [5, 4000],
 };
 const DANGER = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.BanMembers,
   P.KickMembers, P.ManageWebhooks, P.MentionEveryone, P.ModerateMembers, P.ManageNicknames];
+const DANGER_MASK = DANGER.reduce((a, b) => a | b, 0n);
 
 const FEATURES = {
   kanal: 'Kanal silen / oluşturan', rol: 'Rol silen / oluşturan / toplu rol alan',
   yetki: 'Rollere tehlikeli yetki veren', ban: 'Toplu ban atan', kick: 'Toplu kick atan / prune',
-  bot: 'İzinsiz bot ekleyen', webhook: 'Webhook oluşturan', sunucu: 'Sunucu ayarını değiştiren',
+  bot: 'Bot ekleyen (bot atılır)', webhook: 'Webhook oluşturan', sunucu: 'Sunucu ayarını değiştiren',
   everyone: '@everyone / @here atan', spam: 'Spam / toplu etiket', davet: 'Davet linki paylaşan',
   geri: 'Silinen kanal/rolü geri yükle',
 };
@@ -46,8 +51,8 @@ const setCfg = (gid, fn) => { const db = load(); const c = cfgOf(gid); fn(c); db
 module.exports = (client) => {
   const hits = new Map();
   const punished = new Set();
-  const snapCh = new Map();   // kanal yedekleri
-  const snapRole = new Map(); // rol yedekleri
+  const snapCh = new Map();
+  const snapRole = new Map();
 
   const command = new SlashCommandBuilder()
     .setName('koruma').setDescription('Sunucu koruma sistemini yönetir')
@@ -69,7 +74,6 @@ module.exports = (client) => {
   const on = (b) => (b ? '🟢' : '🔴');
   const short = (t, n = 1000) => (t && t.length > n ? t.slice(0, n) + '…' : t || '-');
 
-  // ---------- Yardımcılar ----------
   const count = (key, [, win], value) => {
     const now = Date.now();
     const arr = (hits.get(key) || []).filter(x => now - x.t < win);
@@ -79,7 +83,8 @@ module.exports = (client) => {
   };
 
   async function isSafe(guild, id) {
-    if (id === client.user.id || id === guild.ownerId) return true;
+    if (!id) return false;
+    if (id === client.user.id || id === guild.ownerId || SAFE_USERS.includes(id)) return true;
     if (cfgOf(guild.id).white.includes(id)) return true;
     const m = await guild.members.fetch(id).catch(() => null);
     return !!m && m.roles.cache.some(r => SAFE_ROLES.includes(r.id));
@@ -150,14 +155,40 @@ module.exports = (client) => {
       g.roles.cache.forEach(r => snapRole.set(r.id, snapR(r)));
     }
     console.log('[KORUMA] Yedekler alındı.');
+    // index.js toplu kayıt yaptıktan sonra /koruma yoksa kaydet
+    setTimeout(async () => {
+      const ex = await client.application.commands.fetch().catch(() => null);
+      if (ex && !ex.some(c => c.name === 'koruma')) {
+        await client.application.commands.create(command.toJSON())
+          .then(() => console.log('[KORUMA] /koruma kaydedildi.'))
+          .catch(e => console.error('Komut kaydı:', e.message));
+      }
+    }, 10000);
   });
   client.on(Events.ChannelCreate, takeCh);
   client.on(Events.ChannelUpdate, (_, n) => takeCh(n));
   client.on(Events.GuildRoleCreate, r => snapRole.set(r.id, snapR(r)));
   client.on(Events.GuildRoleUpdate, (_, n) => snapRole.set(n.id, snapR(n)));
 
+  // ---------- Bot girişi: muaf bot hariç hepsi atılır, ekleyen banlanır ----------
+  client.on(Events.GuildMemberAdd, async (m) => {
+    try {
+      const g = m.guild;
+      await log(g, '📥 Üye Katıldı', `${m.user} (\`${m.id}\`)\n**Hesap:** <t:${Math.floor(m.user.createdTimestamp / 1000)}:R>`, 0x2ecc71);
+      if (!m.user.bot || m.id === client.user.id || SAFE_USERS.includes(m.id)) return;
+      const c = cfgOf(g.id);
+      if (!c.enabled || !c.features.bot) return;
+      await m.kick('Koruma: bot eklenemez').catch(() => {});
+      await new Promise(r => setTimeout(r, 1500));
+      const logs = await g.fetchAuditLogs({ type: A.BotAdd, limit: 5 }).catch(() => null);
+      const e = logs && logs.entries.find(x => x.targetId === m.id);
+      await log(g, '🤖 İzinsiz Bot Atıldı', `${m.user} (\`${m.id}\`)\n**Ekleyen:** ${e ? `<@${e.executorId}>` : 'Bulunamadı'}`, 0xe74c3c);
+      if (e && e.executorId) await punish(g, e.executorId, 'İzinsiz bot ekledi');
+    } catch (err) { console.error('Bot koruma hatası:', err.message); }
+  });
+
   // ---------- Denetim kaydı ----------
-  const chg = (e, key) => { const c = e.changes?.find(x => x.key === key); return c ? c : null; };
+  const chg = (e, key) => e.changes?.find(x => x.key === key) || null;
 
   client.on(Events.GuildAuditLogEntryCreate, async (entry, guild) => {
     try {
@@ -173,38 +204,35 @@ module.exports = (client) => {
         (entry.reason ? `\n**Sebep:** ${entry.reason}` : ''), safe ? 0x95a5a6 : 0xe67e22);
       if (!c.enabled || safe) return;
       const f = c.features;
-      const over = (k, key, v) => count(`${k}:${who}`, LIM[key], v).length >= LIM[key][0];
 
       switch (entry.action) {
         case A.ChannelDelete:
           if (!f.kanal) break;
-          if (over('kd', 'kanalSil', entry.targetId)) await punish(guild, who, 'Kanal sildi');
+          await punish(guild, who, 'Kanal sildi');
           if (f.geri) await restoreChannel(guild, entry.targetId);
           break;
         case A.ChannelCreate:
           if (!f.kanal) break;
-          if (over('ka', 'kanalAc', entry.targetId)) {
-            await punish(guild, who, 'Kanal oluşturdu');
-            await guild.channels.delete(entry.targetId, 'Koruma').catch(() => {});
-          } else await guild.channels.delete(entry.targetId, 'Koruma: izinsiz kanal').catch(() => {});
+          await guild.channels.delete(entry.targetId, 'Koruma: izinsiz kanal').catch(() => {});
+          await punish(guild, who, 'Kanal oluşturdu');
           break;
         case A.RoleDelete:
           if (!f.rol) break;
-          if (over('rd', 'rolSil', entry.targetId)) await punish(guild, who, 'Rol sildi');
+          await punish(guild, who, 'Rol sildi');
           if (f.geri) await restoreRole(guild, entry.targetId);
           break;
         case A.RoleCreate:
           if (!f.rol) break;
           await guild.roles.delete(entry.targetId, 'Koruma: izinsiz rol').catch(() => {});
-          if (over('ra', 'rolAc', entry.targetId)) await punish(guild, who, 'Rol oluşturdu');
+          await punish(guild, who, 'Rol oluşturdu');
           break;
         case A.RoleUpdate: {
           if (!f.yetki) break;
           const pc = chg(entry, 'permissions');
           const role = guild.roles.cache.get(entry.targetId);
-          if (pc && role && role.permissions.any(DANGER) && !(BigInt(pc.old ?? 0) & 0n && false)) {
+          if (pc && role) {
             const before = BigInt(pc.old ?? 0), after = BigInt(pc.new ?? 0);
-            if ((after & ~before) !== 0n) {
+            if (((after & ~before) & DANGER_MASK) !== 0n) {
               await role.setPermissions(before, 'Koruma: yetki geri alındı').catch(() => {});
               await punish(guild, who, 'Role tehlikeli yetki verdi');
             }
@@ -224,7 +252,9 @@ module.exports = (client) => {
               }
             }
           }
-          if (f.rol && rem && entry.targetId !== who && over('rl', 'rolAl', entry.targetId)) await punish(guild, who, 'Toplu rol aldı');
+          if (f.rol && rem && entry.targetId !== who &&
+              count(`rl:${who}`, LIM.rolAl, entry.targetId).length >= LIM.rolAl[0])
+            await punish(guild, who, 'Toplu rol aldı');
           break;
         }
         case A.MemberBanAdd: {
@@ -235,29 +265,25 @@ module.exports = (client) => {
           break;
         }
         case A.MemberKick:
-          if (f.kick && over('ki', 'kick', entry.targetId)) await punish(guild, who, 'Toplu kick attı');
+          if (f.kick && count(`ki:${who}`, LIM.kick, entry.targetId).length >= LIM.kick[0])
+            await punish(guild, who, 'Toplu kick attı');
           break;
         case A.MemberPrune:
           if (f.kick) await punish(guild, who, 'Üye temizliği (prune) yaptı');
           break;
-        case A.BotAdd:
-          if (!f.bot) break;
-          await guild.members.kick(entry.targetId, 'Koruma: izinsiz bot').catch(() => {});
-          await punish(guild, who, 'İzinsiz bot ekledi');
-          break;
-        case A.WebhookCreate:
+        case A.WebhookCreate: {
           if (!f.webhook) break;
-          { const hooks = await guild.fetchWebhooks().catch(() => null);
-            const h = hooks && hooks.get(entry.targetId);
-            if (h) await h.delete('Koruma').catch(() => {}); }
+          const hooks = await guild.fetchWebhooks().catch(() => null);
+          const h = hooks && hooks.get(entry.targetId);
+          if (h) await h.delete('Koruma').catch(() => {});
           await punish(guild, who, 'Webhook oluşturdu');
           break;
-        case A.GuildUpdate: {
+        }
+        case A.GuildUpdate:
           if (!f.sunucu) break;
           if (nameCh && nameCh.old) await guild.setName(nameCh.old, 'Koruma').catch(() => {});
           await punish(guild, who, 'Sunucu ayarlarını değiştirdi');
           break;
-        }
       }
     } catch (e) { console.error('Koruma hatası:', e.message); }
   });
@@ -289,7 +315,10 @@ module.exports = (client) => {
         return void await log(msg.guild, '🔗 Davet Linki Silindi', `<@${msg.author.id}> 10 dk susturuldu.\n${short(msg.content, 300)}`, 0xf39c12);
       }
       if (c.features.spam) {
-        if (msg.mentions.users.size >= 5) { await msg.delete().catch(() => {}); return void await punish(msg.guild, msg.author.id, 'Toplu etiket attı'); }
+        if (msg.mentions.users.size >= 5) {
+          await msg.delete().catch(() => {});
+          return void await punish(msg.guild, msg.author.id, 'Toplu etiket attı');
+        }
         const arr = count(`sp:${msg.author.id}`, LIM.spam, msg.id);
         if (arr.length >= LIM.spam[0]) {
           await punish(msg.guild, msg.author.id, 'Sohbette spam yaptı');
@@ -308,14 +337,13 @@ module.exports = (client) => {
     log(n.guild, '✏️ Mesaj Düzenlendi', `**Yazan:** <@${n.author.id}> • <#${n.channelId}>`, 0x7f8c8d,
       [{ name: 'Önce', value: short(o.content, 1000) }, { name: 'Sonra', value: short(n.content, 1000) }]);
   });
-  client.on(Events.GuildMemberAdd, (m) =>
-    log(m.guild, '📥 Üye Katıldı', `${m.user} (\`${m.id}\`)\n**Hesap:** <t:${Math.floor(m.user.createdTimestamp / 1000)}:R>`, 0x2ecc71));
   client.on(Events.GuildMemberRemove, (m) =>
     log(m.guild, '📤 Üye Ayrıldı', `${m.user} (\`${m.id}\`)`, 0x95a5a6));
 
   // ---------- Komut ----------
   async function onCommand(i) {
-    const ok = i.inGuild() && (i.user.id === i.guild.ownerId || i.member.roles.cache.some(r => SAFE_ROLES.includes(r.id)));
+    const ok = i.inGuild() && (i.user.id === i.guild.ownerId || SAFE_USERS.includes(i.user.id) ||
+      i.member.roles.cache.some(r => SAFE_ROLES.includes(r.id)));
     if (!ok) return i.reply({ content: '❌ Bu komutu kullanma yetkin yok.', flags: EPH });
     const gid = i.guild.id;
     const sub = i.options.getSubcommand();
@@ -340,7 +368,7 @@ module.exports = (client) => {
         `**Genel durum:** ${on(c.enabled)} ${c.enabled ? 'Açık' : 'Kapalı'}\n` +
         `**Log kanalı:** ${c.log ? `<#${c.log}>` : 'Yok (sadece konsol)'}\n` +
         `**Bot rolü en üstte mi:** ${top ? '✅ Evet' : '⚠️ Hayır, rolü en üste taşı!'}\n` +
-        `**Ek dokunulmazlar:** ${c.white.length ? c.white.map(x => `<@${x}>`).join(', ') : 'Yok'}`)
+        `**Muaf botlar/kullanıcılar:** ${[...SAFE_USERS, ...c.white].map(x => `<@${x}>`).join(', ') || 'Yok'}`)
       .addFields({ name: 'Korumalar', value: Object.entries(FEATURES).map(([k, n]) => `${on(c.features[k])} ${n}`).join('\n') })
       .setFooter({ text: 'Dokunulmaz roller ve sunucu sahibi etkilenmez' })
       .setTimestamp();

@@ -1188,3 +1188,14 @@ client.on('interactionCreate', async i => {
 // BOT GIRIS
 
 client.login(process.env.TOKEN);
+
+// KORUMA-KAYIT: /koruma komutunu kesin kaydeder
+client.once('clientReady', () => setTimeout(async () => {
+  try {
+    const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
+    await rest.post(Routes.applicationCommands(client.application.id), { body: koruma.commands[0].toJSON() });
+    console.log('[KORUMA] /koruma kaydedildi (index).');
+  } catch (e) {
+    console.error('[KORUMA] Kayit hatasi:', e.rawError ? JSON.stringify(e.rawError).slice(0, 1500) : e);
+  }
+}, 12000));
