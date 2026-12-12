@@ -160,6 +160,7 @@ const applicationSetupCmd = new SlashCommandBuilder()
 // BOT HAZIR
 
 const mod = require('./moderasyon')(client);
+const med = require('./medya')(client);
 client.once('clientReady', async () => {
   console.log(`Bot açıldı: ${client.user.tag}`);
 
@@ -171,8 +172,10 @@ client.once('clientReady', async () => {
       {
         body: [
           setupCmd.toJSON(),
+          med.command.toJSON(),
           applicationSetupCmd.toJSON(),
-          nukeCommand.toJSON()
+          nukeCommand.toJSON(),
+          ...mod.commands.map(c => c.toJSON())
         ]
       }
     );
