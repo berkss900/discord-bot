@@ -177,6 +177,7 @@ client.once('clientReady', async () => {
           med.command.toJSON(),
           applicationSetupCmd.toJSON(),
           nukeCommand.toJSON(),
+          ...koruma.commands.map(c => c.toJSON()),
           ...mod.commands.map(c => c.toJSON())
         ]
       }
