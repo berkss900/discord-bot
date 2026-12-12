@@ -131,7 +131,7 @@ function getQuestionGroups(type) {
 
 const client = new Client({
   intents: [
-    GatewayIntentBits.Guilds,
+    GatewayIntentBits.Guilds, GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent
   ]
@@ -160,6 +160,7 @@ const applicationSetupCmd = new SlashCommandBuilder()
 // BOT HAZIR
 
 const mod = require('./moderasyon')(client);
+const koruma = require('./koruma')(client);
 const med = require('./medya')(client);
 client.once('clientReady', async () => {
   console.log(`Bot açıldı: ${client.user.tag}`);
