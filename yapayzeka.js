@@ -5,7 +5,7 @@ const {
 } = require('discord.js');
 
 const KEY = process.env.GEMINI_KEY;
-let MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-flash-latest'].filter(Boolean))];
+let MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest'].filter(Boolean))];
 const OWNER_NAMES = ['nailorer', 'nurullah17_'];
 const OWNER_IDS = (process.env.OWNER_ID || '').split(',').map(x => x.trim()).filter(Boolean);
 const EPH = MessageFlags.Ephemeral;
@@ -14,7 +14,6 @@ const DB = (process.env.DATA_DIR || '.') + '/yapayzeka.json';
 const MENU_USER = '1578793161512460288';
 const COMMAND_USERS = ['1578793161512460288'];
 const COMMAND_ROLES = ['1566846225884651632', '1529204461560402090'];
-
 const COOLDOWN_MS = 3000;
 const HISTORY_MAX = 8;
 
@@ -39,9 +38,8 @@ const LEVELS = {
   3: { name: 'Seviye 3', emoji: '💀', desc: 'Vahşi, küfürlü' },
 };
 
-// Gemini hiçbir şekilde cevap veremezse yazılacak yedek cevaplar
 const FALLBACK = {
-  1: ['Talebinizi aldım, lütfen mesajınızı bir kez daha iletir misiniz?', 'Sizi anlayamadım, tekrar yazarsanız yardımcı olmaktan memnuniyet duyarım.'],
+  1: ['Talebinizi aldım, lütfen mesajınızı bir kez daha iletir misiniz?', 'Sizi anlayamadım, tekrar yazarsanız yardımcı olurum.'],
   2: ['Bi dur lan, ne dediğini anlamadım. Bir daha yaz bakalım.', 'Abi ne diyorsun, bir daha yaz da anlayalım.'],
   3: ['Ne zırvalıyorsun lan, düzgün yaz da cevap vereyim.', 'Ağzını açtın da ne dedin, bir daha yaz duyayım.'],
 };
@@ -77,17 +75,16 @@ const load = () => { try { return JSON.parse(fs.readFileSync(DB, 'utf8')); } cat
 const save = (d) => fs.writeFileSync(DB, JSON.stringify(d, null, 2));
 const cfgOf = (gid) => {
   const c = load()[gid] || {};
-  return {
-    enabled: c.enabled !== false,
-    level: LEVELS[c.level] ? c.level : 3,
-    channel: c.channel || process.env.AI_CHANNEL || null,
-  };
+  return { enabled: c.enabled !== false, level: LEVELS[c.level] ? c.level : 3, channel: c.channel || process.env.AI_CHANNEL || null };
 };
 const setCfg = (gid, fn) => { const db = load(); const c = db[gid] || {}; fn(c); db[gid] = c; save(db); };
 
 const history = new Map();
 const cooldown = new Map();
+const bad = new Map();
+const pstate = new Map();
 
+// ---------- Gemini ----------
 function buildContents(list) {
   const out = [];
   for (const m of list) {
@@ -99,7 +96,7 @@ function buildContents(list) {
   return out;
 }
 
-async function callModel(model, list, withThinking, level) {
+async function callGemini(model, list, withThinking, level) {
   const generationConfig = { temperature: 1, maxOutputTokens: 250 };
   if (withThinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -107,38 +104,115 @@ async function callModel(model, list, withThinking, level) {
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': KEY },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemFor(level) }] },
-      contents: buildContents(list),
-      generationConfig,
-      safetySettings: SAFETY,
+      contents: buildContents(list), generationConfig, safetySettings: SAFETY,
     }),
     signal: AbortSignal.timeout(12000),
   });
   const body = await res.text();
-  if (!res.ok) { const e = new Error(`${model} ${res.status}: ${body.slice(0, 300)}`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(`${model} ${res.status}: ${body.slice(0, 250)}`); e.status = res.status; throw e; }
   const data = JSON.parse(body);
   const cand = data.candidates?.[0];
-  const text = cand?.content?.parts?.map(p => p.text || '').join('').trim() || '';
-  const reason = data.promptFeedback?.blockReason || cand?.finishReason || 'BOS';
-  return { text, reason };
+  return {
+    text: cand?.content?.parts?.map(p => p.text || '').join('').trim() || '',
+    reason: data.promptFeedback?.blockReason || cand?.finishReason || 'BOS',
+  };
 }
 
-// Cevap bulana kadar modelleri sırayla dener, hiçbiri olmazsa boş döner
-async function ask(list, level) {
+async function askGemini(list, level) {
+  if (!KEY) return '';
   for (const model of MODELS) {
+    if ((bad.get('g:' + model) || 0) > Date.now()) continue;
     for (const thinking of [true, false]) {
       try {
-        const r = await callModel(model, list, thinking, level);
-        if (r.text) return r.text;
+        const r = await callGemini(model, list, thinking, level);
+        if (r.text) { console.log('[YAPAYZEKA] Cevap veren: gemini:' + model); return r.text; }
         console.log(`[YAPAYZEKA] Bos cevap (${model}) sebep: ${r.reason}`);
-        break; // bu model boş döndü, sıradakine geç
+        break;
       } catch (e) {
         console.error('[YAPAYZEKA]', e.message);
-        if (e.status === 400 && thinking) continue; // thinking desteklenmiyor, onsuz dene
+        if (e.status === 400 && thinking) continue;
+        bad.set('g:' + model, Date.now() + (e.status === 429 ? 300000 : 600000));
         break;
       }
     }
   }
   return '';
+}
+
+async function discover() {
+  if (!KEY) return;
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': KEY } });
+    const d = await r.json();
+    const found = (d.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => m.name.replace('models/', ''))
+      .filter(n => /flash/.test(n) && !/(image|tts|live|audio|embed|robotics|computer|exp|preview)/.test(n));
+    const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+    found.sort((a, b) => ver(b) - ver(a) || (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0));
+    if (found.length) {
+      MODELS = [...new Set([process.env.GEMINI_MODEL, ...found.slice(0, 4), 'gemini-flash-latest'].filter(Boolean))];
+      console.log('[YAPAYZEKA] Guncel modeller:', MODELS.join(', '));
+    } else console.log('[YAPAYZEKA] Model listesi bos:', JSON.stringify(d).slice(0, 200));
+  } catch (e) { console.error('[YAPAYZEKA] Model listesi alinamadi:', e.message); }
+}
+
+// ---------- Yedek saglayicilar (OpenAI uyumlu) ----------
+const EXTRA = [
+  { name: 'groq', key: process.env.GROQ_KEY, base: 'https://api.groq.com/openai/v1', want: /llama|gpt-oss|qwen/, skip: /(guard|whisper|tts|prompt|safeguard)/, fb: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'], n: 3 },
+  { name: 'cerebras', key: process.env.CEREBRAS_KEY, base: 'https://api.cerebras.ai/v1', want: /llama|gpt-oss|qwen/, skip: /guard/, fb: ['llama3.1-8b'], n: 2 },
+  { name: 'mistral', key: process.env.MISTRAL_KEY, base: 'https://api.mistral.ai/v1', want: /small|ministral|nemo/, skip: /(embed|ocr|moderation|vision|pixtral)/, fb: ['mistral-small-latest'], n: 2 },
+  { name: 'openrouter', key: process.env.OPENROUTER_KEY, base: 'https://openrouter.ai/api/v1', want: /:free$/, skip: /(vision|image|embed|audio|lyria)/, fb: [], n: 5 },
+];
+
+async function pModels(p) {
+  const st = pstate.get(p.name);
+  if (st && Date.now() - st.at < 6 * 3600 * 1000) return st.models;
+  let ids = [];
+  try {
+    const r = await fetch(p.base + '/models', { headers: { Authorization: 'Bearer ' + p.key }, signal: AbortSignal.timeout(8000) });
+    const d = await r.json();
+    ids = (d.data || []).map(m => m.id).filter(n => p.want.test(n) && !p.skip.test(n));
+  } catch (e) { console.error('[YAPAYZEKA] ' + p.name + ' model listesi alinamadi:', e.message); }
+  const models = [...new Set([...p.fb, ...ids.slice(0, p.n)])];
+  pstate.set(p.name, { models, at: Date.now() });
+  console.log('[YAPAYZEKA] ' + p.name + ' modeller: ' + models.join(', '));
+  return models;
+}
+
+async function askExtra(list, level) {
+  const conv = list.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text }));
+  while (conv.length && conv[0].role !== 'user') conv.shift();
+  const msgs = [{ role: 'system', content: systemFor(level) }, ...conv];
+  for (const p of EXTRA) {
+    if (!p.key) continue;
+    for (const model of await pModels(p)) {
+      const k = p.name + ':' + model;
+      if ((bad.get(k) || 0) > Date.now()) continue;
+      try {
+        const r = await fetch(p.base + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + p.key },
+          body: JSON.stringify({ model, messages: msgs, max_tokens: 250, temperature: 1 }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const body = await r.text();
+        if (!r.ok) {
+          bad.set(k, Date.now() + ([429, 500, 502, 503].includes(r.status) ? 300000 : 1800000));
+          console.error('[YAPAYZEKA] ' + k + ' ' + r.status + ': ' + body.slice(0, 200));
+          continue;
+        }
+        const t = (JSON.parse(body).choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        if (t) { console.log('[YAPAYZEKA] Cevap veren: ' + k); return t; }
+        bad.set(k, Date.now() + 120000);
+      } catch (e) { bad.set(k, Date.now() + 300000); console.error('[YAPAYZEKA] ' + k + ':', e.message); }
+    }
+  }
+  return '';
+}
+
+async function ask(list, level) {
+  return (await askGemini(list, level)) || (await askExtra(list, level));
 }
 
 const clean = (t) => t
@@ -147,27 +221,10 @@ const clean = (t) => t
   .slice(0, 1800);
 
 module.exports = (client) => {
-  if (!KEY) console.log('[YAPAYZEKA] GEMINI_KEY yok, yapay zeka kapali.');
-  else console.log('[YAPAYZEKA] Modeller:', MODELS.join(', '));
-
-  // Google'dan güncel modelleri çek, en yeni flash modelleri sırala
-  async function discover() {
-    try {
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': KEY } });
-      const d = await r.json();
-      const found = (d.models || [])
-        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-        .map(m => m.name.replace('models/', ''))
-        .filter(n => /flash/.test(n) && !/(image|tts|live|audio|embed|robotics|computer|exp|preview)/.test(n));
-      const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-      found.sort((a, b) => ver(b) - ver(a) || (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0));
-      if (found.length) {
-        MODELS = [...new Set([process.env.GEMINI_MODEL, ...found.slice(0, 4), 'gemini-flash-latest'].filter(Boolean))];
-        console.log('[YAPAYZEKA] Guncel modeller:', MODELS.join(', '));
-      } else console.log('[YAPAYZEKA] Model listesi bos geldi:', JSON.stringify(d).slice(0, 200));
-    } catch (e) { console.error('[YAPAYZEKA] Model listesi alinamadi:', e.message); }
-  }
-  if (KEY) { discover(); setInterval(discover, 6 * 3600 * 1000); }
+  const extras = EXTRA.filter(p => p.key).map(p => p.name);
+  console.log('[YAPAYZEKA] Gemini:', KEY ? 'var' : 'YOK', '| Yedekler:', extras.join(', ') || 'yok');
+  discover();
+  setInterval(discover, 6 * 3600 * 1000);
 
   const command = new SlashCommandBuilder()
     .setName('yapayzeka').setDescription('Yapay zeka sohbet botunu yönetir')
@@ -180,36 +237,29 @@ module.exports = (client) => {
       .addChannelOption(o => o.setName('kanal').setDescription('Kanal').addChannelTypes(ChannelType.GuildText)));
 
   client.once(Events.ClientReady, () => setTimeout(async () => {
-    try {
-      await client.application.commands.create(command.toJSON());
-      console.log('[YAPAYZEKA] /yapayzeka kaydedildi.');
-    } catch (e) { console.error('[YAPAYZEKA] Komut kaydi:', e.message); }
+    try { await client.application.commands.create(command.toJSON()); console.log('[YAPAYZEKA] /yapayzeka kaydedildi.'); }
+    catch (e) { console.error('[YAPAYZEKA] Komut kaydi:', e.message); }
   }, 15000));
 
   async function onCommand(i) {
     const sub = i.options.getSubcommand();
     if (sub === 'seviye') return i.reply(menuPayload(cfgOf(i.guild.id).level));
-
     const ok = COMMAND_USERS.includes(i.user.id) || i.user.id === i.guild.ownerId ||
       i.member.roles.cache.some(r => COMMAND_ROLES.includes(r.id));
     if (!ok) return i.reply({ content: '❌ Yetkin yok.', flags: EPH });
-
     const gid = i.guild.id;
     if (sub === 'ac') setCfg(gid, c => { c.enabled = true; });
     if (sub === 'kapat') setCfg(gid, c => { c.enabled = false; });
     if (sub === 'kanal') { const ch = i.options.getChannel('kanal'); setCfg(gid, c => { c.channel = ch ? ch.id : null; }); }
-
     const c = cfgOf(gid);
     await i.reply({
       flags: EPH,
-      embeds: [new EmbedBuilder()
-        .setColor(c.enabled ? 0x2ecc71 : 0xe74c3c)
-        .setTitle('🤖 Yapay Zeka')
+      embeds: [new EmbedBuilder().setColor(c.enabled ? 0x2ecc71 : 0xe74c3c).setTitle('🤖 Yapay Zeka')
         .setDescription(
           `**Durum:** ${c.enabled ? '🟢 Açık' : '🔴 Kapalı'}\n` +
           `**Seviye:** ${LEVELS[c.level].emoji} ${LEVELS[c.level].name} (${LEVELS[c.level].desc})\n` +
           `**Sohbet kanalı:** ${c.channel ? `<#${c.channel}>` : 'Yok (sadece etiket/yanıt)'}\n` +
-          `**Anahtar:** ${KEY ? '✅ Var' : '❌ GEMINI_KEY yok'}`)
+          `**Gemini:** ${KEY ? '✅' : '❌'} | **Yedekler:** ${extras.join(', ') || 'yok'}`)
         .setFooter({ text: 'SancakMC • Yapay Zeka' }).setTimestamp()],
     });
   }
@@ -234,7 +284,8 @@ module.exports = (client) => {
 
   client.on(Events.MessageCreate, async (msg) => {
     try {
-      if (!KEY || !msg.guild || msg.author.bot || msg.webhookId) return;
+      if (!msg.guild || msg.author.bot || msg.webhookId) return;
+      if (!KEY && !extras.length) return;
       if (msg.channel.topic && msg.channel.topic.startsWith('ticket:')) return;
       const cfg = cfgOf(msg.guild.id);
       if (!cfg.enabled) return;
@@ -267,14 +318,11 @@ module.exports = (client) => {
 
       let reply = '';
       try { reply = clean(await ask(h, cfg.level)); } catch (e) { console.error('[YAPAYZEKA]', e.message); }
-
       if (reply) h.push({ role: 'model', text: reply });
-      else { h.pop(); reply = pick(FALLBACK[cfg.level]); }
+      else { h.pop(); reply = pick(FALLBACK[cfg.level]); console.log('[YAPAYZEKA] Hicbir saglayici cevap vermedi, yedek cevap yazildi.'); }
 
       await msg.reply({ content: reply, allowedMentions: { parse: [], repliedUser: false } });
-    } catch (e) {
-      console.error('[YAPAYZEKA]', e.message);
-    }
+    } catch (e) { console.error('[YAPAYZEKA]', e.message); }
   });
 
   return { commands: [command] };
