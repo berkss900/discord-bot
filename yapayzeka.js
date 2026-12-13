@@ -5,7 +5,7 @@ const {
 } = require('discord.js');
 
 const KEY = process.env.GEMINI_KEY;
-const MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'].filter(Boolean))];
+let MODELS = [...new Set([process.env.GEMINI_MODEL, 'gemini-3.8-flash', 'gemini-flash-latest'].filter(Boolean))];
 const OWNER_NAMES = ['nailorer', 'nurullah17_'];
 const OWNER_IDS = (process.env.OWNER_ID || '').split(',').map(x => x.trim()).filter(Boolean);
 const EPH = MessageFlags.Ephemeral;
@@ -149,6 +149,25 @@ const clean = (t) => t
 module.exports = (client) => {
   if (!KEY) console.log('[YAPAYZEKA] GEMINI_KEY yok, yapay zeka kapali.');
   else console.log('[YAPAYZEKA] Modeller:', MODELS.join(', '));
+
+  // Google'dan güncel modelleri çek, en yeni flash modelleri sırala
+  async function discover() {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': KEY } });
+      const d = await r.json();
+      const found = (d.models || [])
+        .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map(m => m.name.replace('models/', ''))
+        .filter(n => /flash/.test(n) && !/(image|tts|live|audio|embed|robotics|computer|exp|preview)/.test(n));
+      const ver = (n) => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+      found.sort((a, b) => ver(b) - ver(a) || (/lite/.test(a) ? 1 : 0) - (/lite/.test(b) ? 1 : 0));
+      if (found.length) {
+        MODELS = [...new Set([process.env.GEMINI_MODEL, ...found.slice(0, 4), 'gemini-flash-latest'].filter(Boolean))];
+        console.log('[YAPAYZEKA] Guncel modeller:', MODELS.join(', '));
+      } else console.log('[YAPAYZEKA] Model listesi bos geldi:', JSON.stringify(d).slice(0, 200));
+    } catch (e) { console.error('[YAPAYZEKA] Model listesi alinamadi:', e.message); }
+  }
+  if (KEY) { discover(); setInterval(discover, 6 * 3600 * 1000); }
 
   const command = new SlashCommandBuilder()
     .setName('yapayzeka').setDescription('Yapay zeka sohbet botunu yönetir')
