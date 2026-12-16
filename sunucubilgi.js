@@ -16,6 +16,8 @@ const ELY_BTN = { id: '1579523278769230005', name: 'ely' };
 const COMMAND_USERS = ['1578793161512460288'];
 const COMMAND_ROLES = ['1566846225884651632', '1529204461560402090'];
 
+const withIcon = (embed, guild) => { if (guild.iconURL()) embed.setThumbnail(guild.iconURL({ size: 256 })); return embed; };
+
 const buttons = () => new ActionRowBuilder().addComponents(
   new ButtonBuilder().setLabel('Web Sitemiz').setEmoji(ELY_BTN).setStyle(ButtonStyle.Link).setURL(SITE),
   new ButtonBuilder().setCustomId('sb_ip').setLabel('IP Kopyala').setEmoji(MACE_BTN).setStyle(ButtonStyle.Success),
