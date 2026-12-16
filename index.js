@@ -132,7 +132,7 @@ function getQuestionGroups(type) {
 
 const client = new Client({
   intents: [
-    GatewayIntentBits.Guilds, GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.Guilds, GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent
   ]
@@ -162,6 +162,7 @@ const applicationSetupCmd = new SlashCommandBuilder()
 
 const mod = require('./moderasyon')(client);
 const koruma = require('./koruma')(client);
+require('./istatistik')(client);
 require('./cekilis')(client);
 require('./sunucubilgi')(client);
 require('./hosgeldin')(client);
