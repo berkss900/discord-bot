@@ -74,12 +74,37 @@ function rulesPayload(guild) {
   return { embeds: [embed], components: [buttons()] };
 }
 
+function marketPayload(guild) {
+  const embed = new EmbedBuilder()
+    .setColor(COLOR)
+    .setTitle(`${MACE}  SANCAKMC | MARKET`)
+    .setDescription(
+      `${MACE} **Gücüne güç kat, avantajı yakala!**\n` +
+      `SancakMC marketinde rütbeler, özel ürünler ve daha fazlası seni bekliyor.\n\n` +
+      `🛒 **Neden SancakMC Market?**\n` +
+      `・⚡ Hızlı ve kolay alışveriş\n` +
+      `・🔒 Güvenli ödeme\n` +
+      `・🎁 Kampanya ve indirimler\n` +
+      `・🎫 Sorun olursa ticket ile destek\n\n` +
+      `${ELY} **Güncel ürünler ve fiyatlar için siteye göz at:**\n` +
+      `${ELY} \`www.sancakmc.com\`\n\n` +
+      `||🔥 Rekabette bir adım öne geç!||`
+    )
+    .setFooter({ text: 'SANCAKMC | Rekabetin Yeni Adresi' });
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setLabel('Markete Git').setEmoji('🛒').setStyle(ButtonStyle.Link).setURL(SITE),
+    new ButtonBuilder().setCustomId('sb_ip').setLabel('IP Kopyala').setEmoji(MACE_BTN).setStyle(ButtonStyle.Success),
+  );
+  return { embeds: [withIcon(embed, guild)], components: [row] };
+}
+
 module.exports = (client) => {
   const chOpt = (o) => o.setName('kanal').setDescription('Gönderilecek kanal (boşsa bu kanal)').addChannelTypes(ChannelType.GuildText);
   const command = new SlashCommandBuilder()
     .setName('sunucu').setDescription('Sunucu bilgi ve kurallar mesajları')
     .setContexts(InteractionContextType.Guild)
     .addSubcommand(s => s.setName('bilgi').setDescription('Sunucu bilgi mesajını kanala gönderir').addChannelOption(chOpt))
+    .addSubcommand(s => s.setName('market').setDescription('Market reklam mesajını kanala gönderir').addChannelOption(chOpt))
     .addSubcommand(s => s.setName('kurallar').setDescription('Sunucu kuralları mesajını kanala gönderir').addChannelOption(chOpt));
 
   client.once(Events.ClientReady, () => setTimeout(async () => {
@@ -99,7 +124,7 @@ module.exports = (client) => {
 
       const sub = i.options.getSubcommand();
       const ch = i.options.getChannel('kanal') || i.channel;
-      await ch.send(sub === 'kurallar' ? rulesPayload(i.guild) : infoPayload(i.guild));
+      await ch.send(sub === 'kurallar' ? rulesPayload(i.guild) : sub === 'market' ? marketPayload(i.guild) : infoPayload(i.guild));
       await i.reply({ content: `✅ Mesaj ${ch} kanalına gönderildi.`, flags: EPH });
     } catch (e) {
       console.error('[SUNUCUBILGI]', e.message);
