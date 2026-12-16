@@ -162,6 +162,7 @@ const applicationSetupCmd = new SlashCommandBuilder()
 
 const mod = require('./moderasyon')(client);
 const koruma = require('./koruma')(client);
+require('./sunucubilgi')(client);
 require('./hosgeldin')(client);
 require('./yapayzeka')(client);
 const med = require('./medya')(client);
