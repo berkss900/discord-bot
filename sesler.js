@@ -11,12 +11,28 @@ const EPH = MessageFlags.Ephemeral;
 const DB = (process.env.DATA_DIR || '.') + '/sesler.json';
 const TRIGGER_NAME = 'ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ';
 
-const MACE = '<:mace:1579523357802762483>';
-const ELY = '<:ely:1579523278769230005>';
-const ELY_BTN = { id: '1579523278769230005', name: 'ely' };
-
 const COMMAND_USERS = ['1578793161512460288'];
 const COMMAND_ROLES = ['1566846225884651632', '1529204461560402090'];
+
+// Panelde kullanılan sunucu emojileri: [emoji adı, bulunamazsa yedek emoji]
+const EMO = {
+  mace: ['mace', '⚔️'], ely: ['ely', '🪽'],
+  name: ['emoji_38', '✏️'], limit: ['emoji_41', '👥'], kick: ['emoji_31', '👢'],
+  permit: ['emoji_22', '✅'], ban: ['emoji_21', '⛔'], claim: ['emoji_25', '👑'],
+  lock: [null, '🔒'], unlock: [null, '🔓'], hide: [null, '🙈'], show: [null, '👁️'], del: [null, '🗑️'],
+};
+
+async function resolveEmojis(guild) {
+  const all = await guild.emojis.fetch().catch(() => guild.emojis.cache);
+  const out = {};
+  for (const [key, [name, fb]] of Object.entries(EMO)) {
+    const e = name && all.find(x => x.name === name);
+    out[key] = e
+      ? { text: `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`, btn: { id: e.id, name: e.name, animated: e.animated } }
+      : { text: fb, btn: fb };
+  }
+  return out;
+}
 
 const load = () => { try { return JSON.parse(fs.readFileSync(DB, 'utf8')); } catch { return {}; } };
 const save = (d) => fs.writeFileSync(DB, JSON.stringify(d, null, 2));
@@ -26,36 +42,37 @@ const mutate = (gid, fn) => { const db = load(); const c = cfgOf(gid); fn(c); db
 const isAdmin = (m) => COMMAND_USERS.includes(m.id) || m.id === m.guild.ownerId || m.roles.cache.some(r => COMMAND_ROLES.includes(r.id));
 const isTrigger = (ch, cfg) => ch && ch.type === ChannelType.GuildVoice && (ch.id === cfg.trigger || (!cfg.trigger && ch.name.includes(TRIGGER_NAME)));
 
-function panelPayload(guild, image) {
+async function panelPayload(guild, image) {
+  const E = await resolveEmojis(guild);
   const embed = new EmbedBuilder()
     .setColor(COLOR)
-    .setTitle(`${MACE}  SANCAKMC | SES KANALI PANELİ`)
+    .setTitle(`${E.mace.text}  SANCAKMC | SES KANALI PANELİ`)
     .setDescription(
-      `${ELY} **➕｜ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ** kanalına girerek kendi özel ses kanalını aç, aşağıdaki butonlarla yönet.\n` +
-      `${ELY} Butonları sadece **kendi ses kanalındayken** ve kanalın sahibiysen kullanabilirsin.\n\n` +
+      `${E.ely.text} **➕｜ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ** kanalına girerek kendi özel ses kanalını aç, aşağıdaki butonlarla yönet.\n` +
+      `${E.ely.text} Butonları sadece **kendi ses kanalındayken** ve kanalın sahibiysen kullanabilirsin.\n\n` +
       `**📖 Butonlar ne işe yarar?**\n` +
-      `🔒 **Kilitle:** Kimse yeni giremez (izin verdiklerin hariç)\n` +
-      `🔓 **Kilidi Aç:** Herkes tekrar girebilir\n` +
-      `🙈 **Gizle:** Kanal diğer üyelerden gizlenir\n` +
-      `👁️ **Göster:** Kanal herkese tekrar görünür\n` +
-      `✏️ **İsim:** Kanalın adını değiştirir\n` +
-      `👥 **Limit:** Kanala girebilecek kişi sayısını belirler (0 = sınırsız)\n` +
-      `👢 **At:** Seçtiğin kişiyi kanaldan çıkarır\n` +
-      `✅ **İzin Ver:** Seçtiğin kişi kilitli/gizli olsa bile girebilir\n` +
-      `⛔ **Yasakla:** Seçtiğin kişi kanala bir daha giremez\n` +
-      `👑 **Sahipliği Al:** Sahip kanaldan çıktıysa kanalı devralırsın\n` +
-      `🗑️ **Sil:** Kanalı tamamen siler\n\n` +
+      `${E.lock.text} **Kilitle:** Kimse yeni giremez (izin verdiklerin hariç)\n` +
+      `${E.unlock.text} **Kilidi Aç:** Herkes tekrar girebilir\n` +
+      `${E.hide.text} **Gizle:** Kanal diğer üyelerden gizlenir\n` +
+      `${E.show.text} **Göster:** Kanal herkese tekrar görünür\n` +
+      `${E.name.text} **İsim:** Kanalın adını değiştirir\n` +
+      `${E.limit.text} **Limit:** Kanala girebilecek kişi sayısını belirler (0 = sınırsız)\n` +
+      `${E.kick.text} **At:** Seçtiğin kişiyi kanaldan çıkarır\n` +
+      `${E.permit.text} **İzin Ver:** Seçtiğin kişi kilitli/gizli olsa bile girebilir\n` +
+      `${E.ban.text} **Yasakla:** Seçtiğin kişi kanala bir daha giremez\n` +
+      `${E.claim.text} **Sahipliği Al:** Sahip kanaldan çıktıysa kanalı devralırsın\n` +
+      `${E.del.text} **Sil:** Kanalı tamamen siler\n\n` +
       `||🔥 SancakMC'de macera seni bekliyor!||`
     )
     .setFooter({ text: 'SANCAKMC | Rekabetin Yeni Adresi' });
   if (image) embed.setImage('attachment://' + image.name);
   else if (guild.iconURL()) embed.setThumbnail(guild.iconURL({ size: 256 }));
 
-  const b = (id, label, emoji, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
+  const b = (id, label, key, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(E[key].btn).setStyle(style);
   const rows = [
-    new ActionRowBuilder().addComponents(b('sv_lock', 'Kilitle', '🔒', ButtonStyle.Danger), b('sv_unlock', 'Kilidi Aç', '🔓', ButtonStyle.Success), b('sv_hide', 'Gizle', '🙈'), b('sv_show', 'Göster', '👁️'), b('sv_name', 'İsim', '✏️', ButtonStyle.Primary)),
-    new ActionRowBuilder().addComponents(b('sv_limit', 'Limit', '👥', ButtonStyle.Primary), b('sv_kick', 'At', '👢'), b('sv_permit', 'İzin Ver', '✅', ButtonStyle.Success), b('sv_ban', 'Yasakla', '⛔', ButtonStyle.Danger), b('sv_claim', 'Sahipliği Al', '👑')),
-    new ActionRowBuilder().addComponents(b('sv_delete', 'Sil', '🗑️', ButtonStyle.Danger), new ButtonBuilder().setLabel('Web Sitemiz').setEmoji(ELY_BTN).setStyle(ButtonStyle.Link).setURL(SITE)),
+    new ActionRowBuilder().addComponents(b('sv_lock', 'Kilitle', 'lock', ButtonStyle.Danger), b('sv_unlock', 'Kilidi Aç', 'unlock', ButtonStyle.Success), b('sv_hide', 'Gizle', 'hide'), b('sv_show', 'Göster', 'show'), b('sv_name', 'İsim', 'name', ButtonStyle.Primary)),
+    new ActionRowBuilder().addComponents(b('sv_limit', 'Limit', 'limit', ButtonStyle.Primary), b('sv_kick', 'At', 'kick'), b('sv_permit', 'İzin Ver', 'permit', ButtonStyle.Success), b('sv_ban', 'Yasakla', 'ban', ButtonStyle.Danger), b('sv_claim', 'Sahipliği Al', 'claim')),
+    new ActionRowBuilder().addComponents(b('sv_delete', 'Sil', 'del', ButtonStyle.Danger), new ButtonBuilder().setLabel('Web Sitemiz').setEmoji(E.ely.btn).setStyle(ButtonStyle.Link).setURL(SITE)),
   ];
   return { embeds: [embed], components: rows, files: image ? [image.file] : [] };
 }
@@ -125,7 +142,6 @@ module.exports = (client) => {
       try { await client.application.commands.create(command.toJSON()); console.log('[SESLER] /sespanel kaydedildi.'); }
       catch (e) { console.error('[SESLER] Komut kaydi:', e.message); }
     }, 40000);
-    // Açılışta kayıtlı kanalları temizle
     setTimeout(async () => {
       for (const g of client.guilds.cache.values()) {
         for (const id of Object.keys(cfgOf(g.id).channels)) {
@@ -136,7 +152,6 @@ module.exports = (client) => {
     }, 20000);
   });
 
-  // Butonun etkilediği kanalı ve yetkiyi doğrular
   async function ctx(i, claim = false) {
     const ch = i.member.voice.channel;
     const rec = ch && cfgOf(i.guild.id).channels[ch.id];
@@ -250,7 +265,7 @@ module.exports = (client) => {
         const name = 'panel.' + ((att.name.split('.').pop() || 'png').toLowerCase());
         image = { name, file: new AttachmentBuilder(buf, { name }) };
       }
-      await ch.send(panelPayload(i.guild, image));
+      await ch.send(await panelPayload(i.guild, image));
       return i.editReply(`✅ Panel ${ch} kanalına gönderildi.`);
     }
     if (sub === 'ac') mutate(gid, c => { c.enabled = true; });
