@@ -2,7 +2,7 @@ const fs = require('fs');
 const {
   Events, EmbedBuilder, SlashCommandBuilder, MessageFlags, ActionRowBuilder, ButtonBuilder,
   ButtonStyle, InteractionContextType, ChannelType, PermissionFlagsBits: P, ModalBuilder,
-  TextInputBuilder, TextInputStyle, UserSelectMenuBuilder, AttachmentBuilder
+  TextInputBuilder, TextInputStyle, UserSelectMenuBuilder, StringSelectMenuBuilder, AttachmentBuilder
 } = require('discord.js');
 
 const SITE = 'https://www.sancakmc.com';
@@ -14,7 +14,7 @@ const TRIGGER_NAME = 'ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ';
 const COMMAND_USERS = ['1578793161512460288'];
 const COMMAND_ROLES = ['1566846225884651632', '1529204461560402090'];
 
-// Panelde kullanılan sunucu emojileri: [emoji adı, bulunamazsa yedek emoji]
+// [emoji adı, bulunamazsa yedek emoji]
 const EMO = {
   mace: ['mace', '⚔️'], ely: ['ely', '🪽'],
   name: ['emoji_38', '✏️'], limit: ['emoji_41', '👥'], kick: ['emoji_31', '👢'],
@@ -42,39 +42,48 @@ const mutate = (gid, fn) => { const db = load(); const c = cfgOf(gid); fn(c); db
 const isAdmin = (m) => COMMAND_USERS.includes(m.id) || m.id === m.guild.ownerId || m.roles.cache.some(r => COMMAND_ROLES.includes(r.id));
 const isTrigger = (ch, cfg) => ch && ch.type === ChannelType.GuildVoice && (ch.id === cfg.trigger || (!cfg.trigger && ch.name.includes(TRIGGER_NAME)));
 
+// Menüdeki seçenekler: [değer, başlık, açıklama, emoji anahtarı]
+const OPTIONS = [
+  ['lock', 'Kilitle', 'Kimse yeni giremez (izin verdiklerin hariç)', 'lock'],
+  ['unlock', 'Kilidi Aç', 'Herkes tekrar girebilir', 'unlock'],
+  ['hide', 'Gizle', 'Kanal diğer üyelerden gizlenir', 'hide'],
+  ['show', 'Göster', 'Kanal herkese tekrar görünür', 'show'],
+  ['name', 'İsim Değiştir', 'Kanalın adını değiştirir', 'name'],
+  ['limit', 'Kullanıcı Limiti', 'Girebilecek kişi sayısını belirler (0 = sınırsız)', 'limit'],
+  ['kick', 'Kullanıcı At', 'Seçtiğin kişiyi kanaldan çıkarır', 'kick'],
+  ['permit', 'İzin Ver', 'Kilitli/gizli olsa bile seçtiğin kişi girebilir', 'permit'],
+  ['ban', 'Yasakla', 'Seçtiğin kişi kanala bir daha giremez', 'ban'],
+  ['claim', 'Sahipliği Al', 'Sahip kanaldan çıktıysa kanalı devralırsın', 'claim'],
+  ['delete', 'Kanalı Sil', 'Kanalı tamamen siler', 'del'],
+];
+
+function menuRows(E) {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('sv_menu')
+    .setPlaceholder('Bir işlem seç...')
+    .addOptions(OPTIONS.map(([value, label, description, key]) => ({ value, label, description, emoji: E[key].btn })));
+  return [
+    new ActionRowBuilder().addComponents(menu),
+    new ActionRowBuilder().addComponents(new ButtonBuilder().setLabel('Web Sitemiz').setEmoji(E.ely.btn).setStyle(ButtonStyle.Link).setURL(SITE)),
+  ];
+}
+
 async function panelPayload(guild, image) {
   const E = await resolveEmojis(guild);
   const embed = new EmbedBuilder()
     .setColor(COLOR)
     .setTitle(`${E.mace.text}  SANCAKMC | SES KANALI PANELİ`)
     .setDescription(
-      `${E.ely.text} **➕｜ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ** kanalına girerek kendi özel ses kanalını aç, aşağıdaki butonlarla yönet.\n` +
-      `${E.ely.text} Butonları sadece **kendi ses kanalındayken** ve kanalın sahibiysen kullanabilirsin.\n\n` +
-      `**📖 Butonlar ne işe yarar?**\n` +
-      `${E.lock.text} **Kilitle:** Kimse yeni giremez (izin verdiklerin hariç)\n` +
-      `${E.unlock.text} **Kilidi Aç:** Herkes tekrar girebilir\n` +
-      `${E.hide.text} **Gizle:** Kanal diğer üyelerden gizlenir\n` +
-      `${E.show.text} **Göster:** Kanal herkese tekrar görünür\n` +
-      `${E.name.text} **İsim:** Kanalın adını değiştirir\n` +
-      `${E.limit.text} **Limit:** Kanala girebilecek kişi sayısını belirler (0 = sınırsız)\n` +
-      `${E.kick.text} **At:** Seçtiğin kişiyi kanaldan çıkarır\n` +
-      `${E.permit.text} **İzin Ver:** Seçtiğin kişi kilitli/gizli olsa bile girebilir\n` +
-      `${E.ban.text} **Yasakla:** Seçtiğin kişi kanala bir daha giremez\n` +
-      `${E.claim.text} **Sahipliği Al:** Sahip kanaldan çıktıysa kanalı devralırsın\n` +
-      `${E.del.text} **Sil:** Kanalı tamamen siler\n\n` +
-      `||🔥 SancakMC'de macera seni bekliyor!||`
+      `${E.ely.text} **➕｜ꜱᴇꜱ-ᴋᴀɴᴀʟɪ-ᴏʟᴜꜱᴛᴜʀ** kanalına girerek kendi özel ses kanalını aç, aşağıdaki menüden yönet.\n` +
+      `${E.ely.text} Menüyü sadece **kendi ses kanalındayken** ve kanalın sahibiysen kullanabilirsin.\n\n` +
+      `**📖 Seçenekler ne işe yarar?**\n` +
+      OPTIONS.map(([, label, desc, key]) => `${E[key].text} **${label}:** ${desc}`).join('\n') +
+      `\n\n||🔥 SancakMC'de macera seni bekliyor!||`
     )
     .setFooter({ text: 'SANCAKMC | Rekabetin Yeni Adresi' });
   if (image) embed.setImage('attachment://' + image.name);
   else if (guild.iconURL()) embed.setThumbnail(guild.iconURL({ size: 256 }));
-
-  const b = (id, label, key, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(E[key].btn).setStyle(style);
-  const rows = [
-    new ActionRowBuilder().addComponents(b('sv_lock', 'Kilitle', 'lock', ButtonStyle.Danger), b('sv_unlock', 'Kilidi Aç', 'unlock', ButtonStyle.Success), b('sv_hide', 'Gizle', 'hide'), b('sv_show', 'Göster', 'show'), b('sv_name', 'İsim', 'name', ButtonStyle.Primary)),
-    new ActionRowBuilder().addComponents(b('sv_limit', 'Limit', 'limit', ButtonStyle.Primary), b('sv_kick', 'At', 'kick'), b('sv_permit', 'İzin Ver', 'permit', ButtonStyle.Success), b('sv_ban', 'Yasakla', 'ban', ButtonStyle.Danger), b('sv_claim', 'Sahipliği Al', 'claim')),
-    new ActionRowBuilder().addComponents(b('sv_delete', 'Sil', 'del', ButtonStyle.Danger), new ButtonBuilder().setLabel('Web Sitemiz').setEmoji(E.ely.btn).setStyle(ButtonStyle.Link).setURL(SITE)),
-  ];
-  return { embeds: [embed], components: rows, files: image ? [image.file] : [] };
+  return { embeds: [embed], components: menuRows(E), files: image ? [image.file] : [] };
 }
 
 module.exports = (client) => {
@@ -167,9 +176,16 @@ module.exports = (client) => {
     return { ch, rec };
   }
 
-  async function onButton(i) {
-    const id = i.customId;
-    if (id === 'sv_claim') {
+  // Menü seçimi sonrası paneldeki "seçili" görünümünü sıfırlar
+  async function resetMenu(i) {
+    try { const E = await resolveEmojis(i.guild); await i.message.edit({ components: menuRows(E) }); } catch {}
+  }
+
+  async function onMenu(i) {
+    const action = i.values[0];
+    resetMenu(i);
+
+    if (action === 'claim') {
       const c = await ctx(i, true); if (!c) return;
       if (c.rec.owner === i.user.id) return i.reply({ content: 'ℹ️ Zaten kanalın sahibisin.', flags: EPH });
       if (c.ch.members.has(c.rec.owner)) return i.reply({ content: '❌ Sahip hâlâ kanalda, devralamazsın.', flags: EPH });
@@ -177,31 +193,32 @@ module.exports = (client) => {
       await c.ch.permissionOverwrites.edit(i.user.id, { ViewChannel: true, Connect: true, Speak: true }).catch(() => {});
       return i.reply({ content: '👑 Kanalın yeni sahibi sensin.', flags: EPH });
     }
+
     const c = await ctx(i); if (!c) return;
     const ev = i.guild.roles.everyone;
-    if (id === 'sv_lock') { await c.ch.permissionOverwrites.edit(ev, { Connect: false }); return i.reply({ content: '🔒 Kanal kilitlendi.', flags: EPH }); }
-    if (id === 'sv_unlock') { await c.ch.permissionOverwrites.edit(ev, { Connect: null }); return i.reply({ content: '🔓 Kanalın kilidi açıldı.', flags: EPH }); }
-    if (id === 'sv_hide') { await c.ch.permissionOverwrites.edit(ev, { ViewChannel: false }); return i.reply({ content: '🙈 Kanal gizlendi.', flags: EPH }); }
-    if (id === 'sv_show') { await c.ch.permissionOverwrites.edit(ev, { ViewChannel: null }); return i.reply({ content: '👁️ Kanal herkese görünür.', flags: EPH }); }
-    if (id === 'sv_delete') {
+    if (action === 'lock') { await c.ch.permissionOverwrites.edit(ev, { Connect: false }); return i.reply({ content: '🔒 Kanal kilitlendi.', flags: EPH }); }
+    if (action === 'unlock') { await c.ch.permissionOverwrites.edit(ev, { Connect: null }); return i.reply({ content: '🔓 Kanalın kilidi açıldı.', flags: EPH }); }
+    if (action === 'hide') { await c.ch.permissionOverwrites.edit(ev, { ViewChannel: false }); return i.reply({ content: '🙈 Kanal gizlendi.', flags: EPH }); }
+    if (action === 'show') { await c.ch.permissionOverwrites.edit(ev, { ViewChannel: null }); return i.reply({ content: '👁️ Kanal herkese görünür.', flags: EPH }); }
+    if (action === 'delete') {
       mutate(i.guild.id, x => { delete x.channels[c.ch.id]; });
       await i.reply({ content: '🗑️ Kanal siliniyor.', flags: EPH });
       return void await c.ch.delete('Sahibi sildi').catch(() => {});
     }
-    if (id === 'sv_name') {
+    if (action === 'name') {
       const m = new ModalBuilder().setCustomId('sv_m_name:' + c.ch.id).setTitle('Kanal İsmi');
       m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('v').setLabel('Yeni isim').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(25).setRequired(true)));
       return i.showModal(m);
     }
-    if (id === 'sv_limit') {
+    if (action === 'limit') {
       const m = new ModalBuilder().setCustomId('sv_m_limit:' + c.ch.id).setTitle('Kullanıcı Limiti');
       m.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('v').setLabel('Limit (0-99, 0 = sınırsız)').setStyle(TextInputStyle.Short).setMinLength(1).setMaxLength(2).setRequired(true)));
       return i.showModal(m);
     }
-    const kinds = { sv_kick: ['kick', 'At'], sv_permit: ['permit', 'İzin ver'], sv_ban: ['ban', 'Yasakla'] };
-    if (kinds[id]) {
-      const menu = new UserSelectMenuBuilder().setCustomId(`sv_s_${kinds[id][0]}:${c.ch.id}`).setPlaceholder(`${kinds[id][1]}: bir kullanıcı seç`).setMinValues(1).setMaxValues(1);
-      return i.reply({ content: `${kinds[id][1]} işlemi için kullanıcıyı seç:`, components: [new ActionRowBuilder().addComponents(menu)], flags: EPH });
+    const kinds = { kick: 'At', permit: 'İzin ver', ban: 'Yasakla' };
+    if (kinds[action]) {
+      const menu = new UserSelectMenuBuilder().setCustomId(`sv_s_${action}:${c.ch.id}`).setPlaceholder(`${kinds[action]}: bir kullanıcı seç`).setMinValues(1).setMaxValues(1);
+      return i.reply({ content: `${kinds[action]} işlemi için kullanıcıyı seç:`, components: [new ActionRowBuilder().addComponents(menu)], flags: EPH });
     }
   }
 
@@ -289,7 +306,7 @@ module.exports = (client) => {
     try {
       if (!i.inGuild()) return;
       if (i.isChatInputCommand() && i.commandName === 'sespanel') return await onCommand(i);
-      if (i.isButton() && i.customId.startsWith('sv_')) return await onButton(i);
+      if (i.isStringSelectMenu() && i.customId === 'sv_menu') return await onMenu(i);
       if (i.isModalSubmit() && i.customId.startsWith('sv_m_')) return await onModal(i);
       if (i.isUserSelectMenu() && i.customId.startsWith('sv_s_')) return await onSelect(i);
     } catch (e) {
